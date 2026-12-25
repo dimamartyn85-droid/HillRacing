@@ -38,10 +38,22 @@ jobs:
             exit 1
           fi
 
+      - name: Temporary settings file for the Unity setup step
+        run: |
+          FILE="$PROJECT/ProjectSettings/ProjectSettings.asset"
+          if [ ! -f "$FILE" ]; then
+            printf 'PlayerSettings:\n  AndroidTargetSdkVersion: 0\n' > "$FILE"
+            echo "STUB=$FILE" >> "$GITHUB_ENV"
+          fi
+
       - uses: buildalon/unity-setup@v3
         with:
           version-file: ${{ env.PROJECT }}/ProjectSettings/ProjectVersion.txt
           build-targets: Android
+
+      - name: Remove the temporary file (Unity creates a full one itself)
+        run: |
+          if [ -n "$STUB" ]; then rm -f "$STUB"; fi
 
       - uses: buildalon/activate-unity-license@v3
         with:
