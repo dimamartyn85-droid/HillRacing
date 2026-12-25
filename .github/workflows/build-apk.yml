@@ -1,0 +1,73 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v5
+
+      - name: Find the Unity project (unpacks the ZIP if needed)
+        run: |
+          ZIP=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
+          if [ -n "$ZIP" ]; then unzip -o -q "$ZIP" -d unpacked; fi
+          VERSION_FILE=$(find . -path '*/ProjectSettings/ProjectVersion.txt' | head -n 1)
+          if [ -z "$VERSION_FILE" ]; then
+            echo "::error::Unity project not found. Upload TigerHills.zip to the repository root."
+            exit 1
+          fi
+          PROJECT=$(realpath "$(dirname "$(dirname "$VERSION_FILE")")")
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+
+      - name: Check secrets
+        env:
+          EMAIL: ${{ secrets.UNITY_EMAIL }}
+          PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -z "$EMAIL" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Add secrets UNITY_EMAIL and UNITY_PASSWORD: Settings - Secrets and variables - Actions."
+            exit 1
+          fi
+
+      - uses: buildalon/unity-setup@v3
+        with:
+          version-file: ${{ env.PROJECT }}/ProjectSettings/ProjectVersion.txt
+          build-targets: Android
+
+      - uses: buildalon/activate-unity-license@v3
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_EMAIL }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+
+      - name: Build APK
+        uses: buildalon/unity-action@v4
+        with:
+          project-path: ${{ env.PROJECT }}
+          build-target: Android
+          log-name: android-build
+          args: -quit -batchmode -executeMethod BuildScript.BuildAndroid
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TigerHills-APK
+          path: ${{ env.PROJECT }}/build/*.apk
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ github.workspace }}/**/*.log
+          if-no-files-found: ignore
